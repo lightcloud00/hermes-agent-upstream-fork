@@ -45,7 +45,12 @@ jobs:
 
       - name: Build the managed-runtime desktop client
         working-directory: apps/desktop
-        run: npm run pack -- --mac --arm64
+        env:
+          # PR packaging otherwise skips signing and leaves the renamed Electron
+          # bundle with an invalid upstream seal. Ad-hoc only; never publish.
+          CSC_FOR_PULL_REQUEST: 'true'
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run pack -- --mac --arm64 -c.mac.identity=-
 
       - name: Verify and archive the exact client
         shell: bash
