@@ -21,13 +21,15 @@ jobs:
     if: github.repository == 'lightcloud00/hermes-agent-upstream-fork'
     runs-on: macos-15
     timeout-minutes: 30
-    env:
-      HERMES_HOME: ${{ runner.temp }}/hermes-managed-desktop-build
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+
+      - name: Isolate the build state
+        shell: bash
+        run: printf 'HERMES_HOME=%s/hermes-managed-desktop-build\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Prepare the locked build toolchain
         uses: ./.github/actions/setup-pm
