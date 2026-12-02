@@ -1130,7 +1130,10 @@ export PYTHONUNBUFFERED=1
 # absent and the helper no-ops.
 export HERMES_UPDATE_STATUS_FILE="$STATUS"
 # `hermes update` runs under OUR marker claim (contract C1 rule 4/6).
-export HERMES_UPDATE_HANDOFF_PID="$$"
+# The marker belongs to the custodian after marker_refresher_start. It is a
+# sibling of the updater, so later updater generations cannot recognise it
+# by ancestry. Pass its identity; MY_PID remains $$ if custody was not moved.
+export HERMES_UPDATE_HANDOFF_PID="$MY_PID"
 # The update's receipt carries this id (update_receipt._launcher_correlation_id),
 # which is how update_committed_after_exit finds THIS run's receipt.
 export HERMES_UPDATE_CORRELATION_ID="$UPDATE_CORRELATION"
