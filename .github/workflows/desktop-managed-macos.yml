@@ -1,0 +1,73 @@
+name: Managed desktop macOS artifact
+
+on:
+  pull_request:
+    branches: [codex/desktop-runtime-attach-20261124]
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/shared/**'
+      - '.github/workflows/desktop-managed-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: managed-desktop-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'lightcloud00/hermes-agent-upstream-fork'
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      HERMES_HOME: ${{ runner.temp }}/hermes-managed-desktop-build
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Prepare the locked build toolchain
+        uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+
+      - name: Install locked workspace dependencies
+        uses: ./.github/actions/retry
+        with:
+          command: npm ci
+
+      - name: Build the managed-runtime desktop client
+        working-directory: apps/desktop
+        run: npm run pack -- --mac --arm64
+
+      - name: Verify and archive the exact client
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=apps/desktop/release/mac-arm64/Hermes.app
+          test -d "$app"
+          codesign --verify --deep --strict "$app"
+          mkdir -p managed-desktop-artifact
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          stamp = json.loads(Path('apps/desktop/release/mac-arm64/Hermes.app/Contents/Resources/install-stamp.json').read_text())
+          head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          assert stamp['commit'] == head, (stamp.get('commit'), head)
+          assert not stamp['dirty'], stamp
+          assert not Path('apps/desktop/release/mac-arm64/Hermes.app/Contents/Resources/agent-payload').exists()
+          Path('managed-desktop-artifact/install-stamp.json').write_text(json.dumps(stamp, indent=2) + '\n')
+          PY
+          ditto -c -k --sequesterRsrc --keepParent "$app" managed-desktop-artifact/Hermes-managed-arm64.zip
+          shasum -a 256 managed-desktop-artifact/Hermes-managed-arm64.zip > managed-desktop-artifact/SHA256SUMS
+
+      - name: Upload the client artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: hermes-managed-macos-arm64-${{ github.event.pull_request.head.sha || github.sha }}
+          path: managed-desktop-artifact/
+          retention-days: 7
+          if-no-files-found: error
