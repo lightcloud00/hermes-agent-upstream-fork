@@ -45,12 +45,39 @@ jobs:
 
       - name: Build the managed-runtime desktop client
         working-directory: apps/desktop
-        env:
-          # PR packaging otherwise skips signing and leaves the renamed Electron
-          # bundle with an invalid upstream seal. Ad-hoc only; never publish.
-          CSC_FOR_PULL_REQUEST: 'true'
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run pack -- --mac --arm64 -c.mac.identity=-
+        run: npm run pack -- --mac --arm64
+
+      - name: Ad-hoc seal the managed client
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import fs from 'node:fs'
+          import path from 'node:path'
+          import { execFileSync } from 'node:child_process'
+          import { createRequire } from 'node:module'
+          const require = createRequire(path.join(process.cwd(), 'package.json'))
+          const config = require('./electron-builder.config.cjs')
+          const { MacTargetHelper } = await import(require.resolve('app-builder-lib/internal'))
+          const app = path.resolve('release/mac-arm64/Hermes.app')
+          const stamp = JSON.parse(fs.readFileSync(path.join(app, 'Contents/Resources/install-stamp.json'), 'utf8'))
+          assert.equal(stamp.commit, execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim())
+          assert.equal(stamp.dirty, false)
+          assert.equal(fs.existsSync(path.join(app, 'Contents/Resources/agent-payload')), false)
+          const helper = new MacTargetHelper({
+            resourceList: Promise.resolve([]),
+            buildResourcesDir: path.resolve('build'),
+            getResource: async value => path.resolve(value),
+          })
+          // PR packaging deliberately skips automatic signing. Reuse the exact
+          // per-file policy directly, with no certificate or publishing path.
+          await config.mac.sign({
+            app, identity: '-', identityValidation: false, platform: 'darwin',
+            type: 'development', version: require('./package.json').devDependencies.electron,
+            strictVerify: true, preAutoEntitlements: false, preEmbedProvisioningProfile: false,
+          }, { helper })
+          JS
 
       - name: Verify and archive the exact client
         shell: bash
