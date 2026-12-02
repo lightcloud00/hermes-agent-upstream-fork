@@ -19,7 +19,9 @@ concurrency:
 jobs:
   build:
     if: github.repository == 'lightcloud00/hermes-agent-upstream-fork'
-    runs-on: macos-15
+    # The source packager prepares native inputs per target; its macOS helpers
+    # are universal. Use the standard Intel pool when ARM hosts are saturated.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
@@ -56,11 +58,28 @@ jobs:
           python3 - <<'PY'
           import json, subprocess
           from pathlib import Path
-          stamp = json.loads(Path('apps/desktop/release/mac-arm64/Hermes.app/Contents/Resources/install-stamp.json').read_text())
+          app = Path('apps/desktop/release/mac-arm64/Hermes.app')
+          stamp = json.loads((app / 'Contents/Resources/install-stamp.json').read_text())
           head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
           assert stamp['commit'] == head, (stamp.get('commit'), head)
           assert not stamp['dirty'], stamp
-          assert not Path('apps/desktop/release/mac-arm64/Hermes.app/Contents/Resources/agent-payload').exists()
+          assert not (app / 'Contents/Resources/agent-payload').exists()
+          # Verify every Mach-O carries ARM64, including native modules and
+          # helpers; a valid outer signature alone cannot prove target arch.
+          macho_magic = {bytes.fromhex(value) for value in (
+              'feedface', 'cefaedfe', 'feedfacf', 'cffaedfe',
+              'cafebabe', 'bebafeca', 'cafebabf', 'bfbafeca')}
+          native_count = 0
+          for binary in app.rglob('*'):
+              if binary.is_symlink() or not binary.is_file():
+                  continue
+              with binary.open('rb') as stream:
+                  magic = stream.read(4)
+              if magic in macho_magic:
+                  subprocess.run(['lipo', '-verify_arch', 'arm64', str(binary)], check=True)
+                  native_count += 1
+          assert native_count >= 5, native_count
+          print(f'Verified ARM64 in {native_count} Mach-O files')
           Path('managed-desktop-artifact/install-stamp.json').write_text(json.dumps(stamp, indent=2) + '\n')
           PY
           ditto -c -k --sequesterRsrc --keepParent "$app" managed-desktop-artifact/Hermes-managed-arm64.zip
