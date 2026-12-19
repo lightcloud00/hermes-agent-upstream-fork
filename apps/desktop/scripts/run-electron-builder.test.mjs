@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { publishPackagingInputs } from './prepared-packaging.mjs'
 import { recordNativeInputs } from './prepared-native-deps.mjs'
+import { productOutput } from '../../../scripts/build/frontend-common.mjs'
 
 test('validate-only admits real prepared inputs without launching tools and rejects unsafe arguments', async () => {
   const source = path.resolve(import.meta.dirname, '../../..')
@@ -43,6 +44,11 @@ test('source multiarch prepares isolated native and packaging inputs before each
     assert.equal(native[native.indexOf('--platform') + 1], 'darwin')
     const prepare = calls.find(args => args[0].endsWith('prepare-packaging-tools.mjs') && args.includes(`darwin-${arch}`))
     assert.ok(prepare)
+    const source = path.resolve(import.meta.dirname, '../../..')
+    for (const command of [native, prepare]) {
+      const output = command[command.indexOf('--out') + 1]
+      assert.doesNotThrow(() => productOutput(source, output, ['apps/desktop/src']))
+    }
     const strict = calls.find(args => args[0].endsWith('run-electron-builder.mjs') && args.includes(`--${arch}`))
     assert.ok(strict)
     assert.equal(strict[strict.indexOf('--prepared') + 1], path.join(prepare[prepare.indexOf('--out') + 1], 'prepared.json'))

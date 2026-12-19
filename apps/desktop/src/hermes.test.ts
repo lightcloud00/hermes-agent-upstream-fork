@@ -181,6 +181,11 @@ describe('Hermes REST helpers', () => {
   })
 
   it('preserves ambient and explicit-local ownership for session and profile requests', async () => {
+    api.mockImplementation(async ({ path }: { path: string }) =>
+      path.includes('/mutation-snapshot')
+        ? { session_id: path.split('/')[3], exists: true, runtime_revision: 1, runtime_generation: 1 }
+        : emptySessionsResponse
+    )
     setApiRequestConnection('remote-a')
 
     await getSession('ambient-session')
